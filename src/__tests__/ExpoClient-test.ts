@@ -155,6 +155,18 @@ describe('sending push notification messages', () => {
     });
   });
 
+  for (const response of [{}, { data: null }, { data: { status: 'ok' } }]) {
+    test(`throws an error with the response data when it is not a list of tickets: ${JSON.stringify(response)}`, async () => {
+      const mockPool = mockAgent.get(apiBaseUrl);
+      mockPool.intercept({ path: sendApiUrl, method: 'POST' }).reply(200, response);
+
+      await assert.rejects(client().sendPushNotificationsAsync([{ to: 'a' }]), {
+        message: 'Expected Expo to respond with 1 ticket but received data of another type',
+        data: response.data,
+      });
+    });
+  }
+
   describe('200 response with well-formed API errors', () => {
     const code = 'TEST_API_ERROR';
     const message = 'This is a test error';

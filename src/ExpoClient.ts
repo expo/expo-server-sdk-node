@@ -95,7 +95,7 @@ export class Expo {
       const apiError: ExtensibleError = new Error(
         `Expected Expo to respond with ${actualMessagesCount} ${
           actualMessagesCount === 1 ? 'ticket' : 'tickets'
-        } but got ${data.length}`,
+        } but ${Array.isArray(data) ? `got ${data.length}` : 'received data of another type'}`,
       );
       apiError['data'] = data;
       throw apiError;
