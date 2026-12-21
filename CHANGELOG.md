@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.1.0](https://github.com/expo/expo-server-sdk-node/compare/v8.0.0...v8.1.0) (2026-12-21)
+
+
+### Features
+
+* compress request bodies with zstd when supported ([11525b9](https://github.com/expo/expo-server-sdk-node/commit/11525b96d7ef25ffdc65d8ac3220823e49624ad9))
+
 ## [8.0.0](https://github.com/expo/expo-server-sdk-node/compare/v7.2.0...v8.0.0) (2026-10-22)
 
 
