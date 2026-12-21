@@ -3,22 +3,38 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-env:
-  # renovate datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 'v2025.11.8'
 jobs:
   tests:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22', '24', '26']
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-      - uses: jdx/mise-action@146a28175021df8ca24f8ee1828cc2a60f980bd5 # v3.5.1
-        with:
-          version: ${{ env.MISE_VERSION }}
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
-          cache: yarn
-      - run: mise run ci
-      - uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
+          node-version: ${{ matrix.node-version }}
+      - name: Enable Corepack
+        run: |
+          node_bin="$(dirname "$(command -v node)")"
+          if [ ! -x "$node_bin/corepack" ]; then
+            npm install -g corepack
+          fi
+          "$node_bin/corepack" enable
+          node -v
+          yarn --version
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Typecheck
+        run: node --run tsc
+      - name: Lint
+        run: node --run lint -- --max-warnings=0
+      - name: Test
+        run: node --run test -- --experimental-test-coverage
+      - name: Dry-run publish
+        run: yarn npm publish --dry-run
+      - if: matrix.node-version == '24'
+        uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
