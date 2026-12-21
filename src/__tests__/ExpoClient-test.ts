@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, test } from 'node:test';
-import { gunzipSync } from 'node:zlib';
+import zlib, { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { MockAgent, setGlobalDispatcher } from 'undici';
 
 import packageJson from '../../package.json' with { type: 'json' };
@@ -60,8 +60,8 @@ describe('sending push notification messages', () => {
     );
   });
 
-  test('compresses request bodies over 1 KiB', async () => {
-    const messages = [{ to: 'a', body: new Array(1500).join('?') }];
+  test('compresses request bodies over 1 KiB with zstd', async () => {
+    const messages = [{ to: 'a', body: '🚀 ' + new Array(1500).join('?') }];
     const messageLength = JSON.stringify(messages).length;
     assert(messageLength > 1024);
 
@@ -71,10 +71,54 @@ describe('sending push notification messages', () => {
         path: sendApiUrl,
         method: 'POST',
         headers: {
+          'Accept-Encoding': 'gzip, deflate',
+          'Content-Encoding': 'zstd',
+        },
+        body: (body) => {
+          const uncompressed = zstdDecompressSync(Buffer.from(body, 'hex')).toString('utf8');
+          return uncompressed === JSON.stringify(messages);
+        },
+      })
+      .reply(200, { data: mockTickets });
+
+    assert.deepEqual(await client().sendPushNotificationsAsync(messages), mockTickets);
+  });
+
+  test('does not compress request bodies at 1024 characters', async () => {
+    const baseLength = JSON.stringify([{ to: 'a', body: '' }]).length;
+    const messages = [{ to: 'a', body: '?'.repeat(1024 - baseLength) }];
+    assert.equal(JSON.stringify(messages).length, 1024);
+
+    const mockPool = mockAgent.get(apiBaseUrl);
+    mockPool
+      .intercept({
+        path: sendApiUrl,
+        method: 'POST',
+        headers: (headers) =>
+          !Object.keys(headers).some((key) => key.toLowerCase() === 'content-encoding'),
+        body: JSON.stringify(messages),
+      })
+      .reply(200, { data: mockTickets });
+
+    assert.deepEqual(await client().sendPushNotificationsAsync(messages), mockTickets);
+  });
+
+  test('falls back to gzip when zstdCompressSync is unavailable', async (t) => {
+    t.mock.property(zlib, 'zstdCompressSync', undefined as unknown as typeof zlib.zstdCompressSync);
+    const messages = [{ to: 'a', body: '🚀 ' + '?'.repeat(1500) }];
+    assert(JSON.stringify(messages).length > 1024);
+
+    const mockPool = mockAgent.get(apiBaseUrl);
+    mockPool
+      .intercept({
+        path: sendApiUrl,
+        method: 'POST',
+        headers: {
+          'Accept-Encoding': 'gzip, deflate',
           'Content-Encoding': 'gzip',
         },
         body: (body) => {
-          const uncompressed = gunzipSync(Buffer.from(body, 'hex')).toString();
+          const uncompressed = gunzipSync(Buffer.from(body, 'hex')).toString('utf8');
           return uncompressed === JSON.stringify(messages);
         },
       })
@@ -267,6 +311,30 @@ describe('retrieving push notification receipts', () => {
       .intercept({ path: getReceiptsApiUrl, method: 'POST' })
       .reply(200, { data: mockReceipts });
     assert.deepEqual(await client().getPushNotificationReceiptsAsync([]), mockReceipts);
+  });
+
+  test('compresses receipt request bodies over 1 KiB with zstd', async () => {
+    const receiptIds = Array.from({ length: 40 }, () => randomUUID());
+    const expectedBody = JSON.stringify({ ids: receiptIds });
+    assert(expectedBody.length > 1024);
+
+    const mockPool = mockAgent.get(apiBaseUrl);
+    mockPool
+      .intercept({
+        path: getReceiptsApiUrl,
+        method: 'POST',
+        headers: {
+          'Accept-Encoding': 'gzip, deflate',
+          'Content-Encoding': 'zstd',
+        },
+        body: (body) => {
+          const uncompressed = zstdDecompressSync(Buffer.from(body, 'hex')).toString();
+          return uncompressed === expectedBody;
+        },
+      })
+      .reply(200, { data: mockReceipts });
+
+    assert.deepEqual(await client().getPushNotificationReceiptsAsync(receiptIds), mockReceipts);
   });
 
   describe('if the response is not a map', () => {

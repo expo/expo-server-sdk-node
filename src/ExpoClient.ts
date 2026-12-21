@@ -6,7 +6,6 @@
  * https://expo.dev
  */
 import assert from 'node:assert';
-import { gzipSync } from 'node:zlib';
 import promiseLimit from 'promise-limit';
 import promiseRetry from 'promise-retry';
 
@@ -19,6 +18,7 @@ import {
   requestRetryMinTimeout,
   sendApiUrl,
 } from './ExpoClientValues.ts';
+import { compressRequestBody } from './compressRequestBody.ts';
 
 export class Expo {
   static pushNotificationChunkSizeLimit = pushNotificationChunkLimit;
@@ -200,6 +200,8 @@ export class Expo {
 
     const requestHeaders = new Headers({
       Accept: 'application/json',
+      // Keep zstd out of Accept-Encoding while Node 22 is supported because Node 22's global fetch
+      // does not decode zstd responses
       'Accept-Encoding': 'gzip, deflate',
       'User-Agent': `expo-server-sdk-node/${packageJson.version}`,
       'Content-Type': 'application/json',
@@ -208,15 +210,17 @@ export class Expo {
       requestHeaders.set('Authorization', `Bearer ${this.accessToken}`);
     }
 
-    const compress = options.shouldCompress(json);
-    if (compress) {
-      requestHeaders.set('Content-Encoding', 'gzip');
+    let requestBody: string | Buffer<ArrayBuffer> = json;
+    if (options.shouldCompress(json)) {
+      const compressed = compressRequestBody(json);
+      requestHeaders.set('Content-Encoding', compressed.encoding);
+      requestBody = compressed.body;
     }
 
     const response = await fetch(url, {
       method: options.httpMethod,
       headers: requestHeaders,
-      body: compress ? gzipSync(Buffer.from(json)) : json,
+      body: requestBody,
       ...(this.httpAgent && { dispatcher: this.httpAgent as Dispatcher }),
     });
 
